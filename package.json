@@ -1,0 +1,14 @@
+{
+  "name": "config-studio-web-devkit",
+  "version": "1.5.0",
+  "description": "HTML & PHP Live Preview с рендерингом в реальном времени, симуляцией Chrome, сервером :8085, словарями HTML5/PHP, автозакрытием тегов, DOM-линтером и библиотекой веб-шаблонов",
+  "main": "main.js",
+  "scripts": {
+    "build": "node build.js",
+    "pack": "node pack.js",
+    "test": "node --test test/*.test.mjs"
+  },
+  "devDependencies": {
+    "esbuild": "^0.28.2"
+  }
+}

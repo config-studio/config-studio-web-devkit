@@ -16,6 +16,15 @@ const version = manifest.version || '1.4.0';
 const pkgVersioned = path.join(__dirname, `${pluginId}-${version}.cspkg`);
 const pkgLatest = path.join(__dirname, `${pluginId}.cspkg`);
 
+// 0. Build bundle before packaging
+try {
+  console.log('[Pack] Compiling bundle via build.js...');
+  execSync('node build.js', { stdio: 'inherit' });
+} catch (e) {
+  console.error('[Pack] Build failed:', e);
+  process.exit(1);
+}
+
 // 1. Prepare Staging directory
 const dist = path.join(__dirname, 'dist-pkg');
 if (fs.existsSync(dist)) fs.rmSync(dist, { recursive: true });
@@ -28,6 +37,12 @@ for (const f of filesToPack) {
   if (fs.existsSync(src)) {
     fs.copyFileSync(src, path.join(dist, f));
   }
+}
+
+// Copy src directory if present
+const srcDir = path.join(__dirname, 'src');
+if (fs.existsSync(srcDir) && fs.statSync(srcDir).isDirectory()) {
+  fs.cpSync(srcDir, path.join(dist, 'src'), { recursive: true });
 }
 
 // Copy locales directory if present

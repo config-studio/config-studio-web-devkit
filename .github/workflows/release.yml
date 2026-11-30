@@ -16,6 +16,19 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Install dependencies
+        run: npm install --no-audit --no-fund
+
+      - name: Run Unit Tests & Build Bundle
+        run: |
+          npm test
+          npm run build
+
       - name: Install cspkg packager
         run: |
           sudo curl -sSL -f https://github.com/config-studio/config-studio-plugin-docs/releases/download/v1.0.0/cspkg-linux-amd64 -o /usr/local/bin/cspkg
@@ -24,17 +37,20 @@ jobs:
 
       - name: Compile .cspkg binary package
         run: |
+          node pack.js
           PLUGIN_ID=$(jq -r '.id' plugin.json)
           PLUGIN_VERSION=$(jq -r '.version' plugin.json)
-          echo "Building package for ${PLUGIN_ID} v${PLUGIN_VERSION}..."
-          cspkg pack . -o "${PLUGIN_ID}.cspkg"
-          cp "${PLUGIN_ID}.cspkg" "${PLUGIN_ID}-${PLUGIN_VERSION}.cspkg"
-          cspkg inspect "${PLUGIN_ID}.cspkg"
+          cspkg inspect "${PLUGIN_ID}-${PLUGIN_VERSION}.cspkg"
 
       - name: Create ZIP fallback
         run: |
           PLUGIN_ID=$(jq -r '.id' plugin.json)
-          zip -r "${PLUGIN_ID}.zip" . -x "*.git*" "*.github*" "*.cspkg" "*.zip"
+          zip -r "${PLUGIN_ID}.zip" . -x "*.git*" "*.github*" "*.cspkg" "*.zip" "node_modules*" "dist-pkg*"
+
+      - name: Generate Checksums (SHA-256)
+        run: |
+          sha256sum *.cspkg *.zip > SHA256SUMS.txt
+          cat SHA256SUMS.txt
 
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v2
@@ -42,6 +58,7 @@ jobs:
           files: |
             *.cspkg
             *.zip
+            SHA256SUMS.txt
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

@@ -6,5 +6,8 @@
   "reload": "Обновить страницу",
   "open_external": "Открыть в отдельной вкладке браузера",
   "create_html": "Создать index.html",
-  "create_php": "Создать index.php"
+  "create_php": "Создать index.php",
+  "blueprints": "Библиотека шаблонов",
+  "autoclose": "Автозакрытие тегов",
+  "dom_linter": "DOM-линтер"
 }

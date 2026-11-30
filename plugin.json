@@ -1,8 +1,8 @@
 {
   "id": "web-devkit",
   "name": "Web DevKit",
-  "version": "1.4.0",
-  "description": "HTML & PHP Live Preview с рендерингом в реальном времени (Real-Time Keystroke Rendering), симуляцией вкладки Chrome, сервером :8085, AST-структурой и автодополнением",
+  "version": "1.5.0",
+  "description": "HTML & PHP Live Preview с рендерингом в реальном времени, симуляцией вкладки Chrome, сервером :8085, словарями HTML5/PHP, автозакрытием тегов, DOM-линтером и библиотекой веб-шаблонов",
   "author": "Config Studio Team",
   "icon": "globe",
   "entry": "main.js",
@@ -28,11 +28,11 @@
   "locales": {
     "ru": {
       "name": "Web DevKit",
-      "description": "Живой предпросмотр HTML/PHP с вкладкой браузера Chrome, рендеринг в реальном времени на каждый ввод, веб-сервер :8085, AST-структура и автодополнение Monaco"
+      "description": "Живой предпросмотр HTML/PHP с вкладкой Chrome, рендеринг в реальном времени на каждый ввод, веб-сервер :8085, словари HTML5/PHP, автозакрытие тегов, DOM-линтер и шаблоны Blueprints"
     },
     "en": {
       "name": "Web DevKit",
-      "description": "HTML & PHP Live Preview with Chrome browser tab simulation, real-time keystroke rendering, :8085 server, AST structure, and Monaco completions"
+      "description": "HTML & PHP Live Preview with Chrome tab simulation, real-time keystroke rendering, :8085 server, HTML5/PHP dictionaries, tag auto-closing, DOM linter, and Blueprints library"
     }
   },
   "actionToolbar": {
