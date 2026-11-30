@@ -522,8 +522,17 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
     // Main Content Area
     // ========================================================================
     if (hasWebFile) {
-      const frameContainer = document.createElement('div');
-      frameContainer.className = 'web-devkit-viewport flex-1 overflow-auto flex items-center justify-center p-2';
+      const frameScrollHost = document.createElement('div');
+      frameScrollHost.className = 'web-devkit-viewport flex-1 min-h-0';
+      wrapper.appendChild(frameScrollHost);
+      container.appendChild(wrapper);
+
+      const frameScroll = window.ConfigStudio?.ui?.renderScrollArea?.(frameScrollHost, {
+        orientation: 'both',
+        className: 'h-full p-2'
+      });
+      const frameTarget = frameScroll ? frameScroll.contentEl : frameScrollHost;
+      frameTarget.className = 'h-full flex items-center justify-center';
 
       const iframe = document.createElement('iframe');
       iframe.id = 'web-devkit-frame';
@@ -535,15 +544,21 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
       else if (deviceMode === 'mobile') iframe.style.width = '375px';
       else iframe.style.width = '100%';
 
-      frameContainer.appendChild(iframe);
-      wrapper.appendChild(frameContainer);
-      container.appendChild(wrapper);
-
+      frameTarget.appendChild(iframe);
       loadIframeContent(iframe);
     } else {
       // Launchpad view
-      const launchpad = document.createElement('div');
-      launchpad.className = 'web-devkit-viewport flex-1 flex flex-col items-center justify-center p-6 text-center overflow-auto';
+      const launchpadHost = document.createElement('div');
+      launchpadHost.className = 'web-devkit-viewport flex-1 min-h-0';
+      wrapper.appendChild(launchpadHost);
+      container.appendChild(wrapper);
+
+      const launchpadScroll = window.ConfigStudio?.ui?.renderScrollArea?.(launchpadHost, {
+        orientation: 'both',
+        className: 'h-full p-6'
+      });
+      const launchpad = launchpadScroll ? launchpadScroll.contentEl : launchpadHost;
+      launchpad.className = 'min-h-full flex flex-col items-center justify-center text-center';
       launchpad.innerHTML = `
         <div class="web-devkit-card max-w-md p-6 rounded-2xl shadow-2xl text-left">
           <div class="flex items-center space-x-3 mb-4">
@@ -551,7 +566,7 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/></svg>
             </span>
             <div>
-              <h3 class="text-base font-bold text-base-primary">Web DevKit v1.5.0</h3>
+              <h3 class="text-base font-bold text-base-primary">Web DevKit v1.5.1</h3>
               <p class="text-xs text-base-muted">Живой предпросмотр, Chrome-симуляция, DOM-линтер и шаблоны</p>
             </div>
           </div>
