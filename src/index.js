@@ -521,22 +521,36 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
     // ========================================================================
     // Main Content Area
     // ========================================================================
+    const applyScrollFill = (scrollCtrl, host) => {
+      if (!scrollCtrl) return host;
+      const target = scrollCtrl.contentEl;
+      requestAnimationFrame(() => {
+        if (target.parentElement) target.parentElement.style.height = '100%';
+        if (target.parentElement?.parentElement) target.parentElement.parentElement.style.height = '100%';
+      });
+      return target;
+    };
+
     if (hasWebFile) {
       const frameScrollHost = document.createElement('div');
-      frameScrollHost.className = 'web-devkit-viewport flex-1 min-h-0';
+      frameScrollHost.className = 'web-devkit-viewport flex-1 min-h-0 h-full';
       wrapper.appendChild(frameScrollHost);
       container.appendChild(wrapper);
 
       const frameScroll = window.ConfigStudio?.ui?.renderScrollArea?.(frameScrollHost, {
         orientation: 'both',
-        className: 'h-full p-2'
+        fillHeight: true,
+        className: 'h-full p-2',
+        contentClassName: 'h-full flex items-center justify-center'
       });
-      const frameTarget = frameScroll ? frameScroll.contentEl : frameScrollHost;
+      const frameTarget = applyScrollFill(frameScroll, frameScrollHost);
       frameTarget.className = 'h-full flex items-center justify-center';
+      frameTarget.style.height = '100%';
 
       const iframe = document.createElement('iframe');
       iframe.id = 'web-devkit-frame';
       iframe.className = 'h-full bg-white transition-all duration-200 rounded shadow-2xl border border-base-border';
+      iframe.style.height = '100%';
       iframe.sandbox = 'allow-scripts allow-forms allow-modals';
 
       if (deviceMode === 'desktop') iframe.style.width = '1280px';
@@ -549,16 +563,18 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
     } else {
       // Launchpad view
       const launchpadHost = document.createElement('div');
-      launchpadHost.className = 'web-devkit-viewport flex-1 min-h-0';
+      launchpadHost.className = 'web-devkit-viewport flex-1 min-h-0 h-full';
       wrapper.appendChild(launchpadHost);
       container.appendChild(wrapper);
 
       const launchpadScroll = window.ConfigStudio?.ui?.renderScrollArea?.(launchpadHost, {
         orientation: 'both',
-        className: 'h-full p-6'
+        fillHeight: true,
+        className: 'h-full p-6',
+        contentClassName: 'h-full flex flex-col items-center justify-center text-center'
       });
-      const launchpad = launchpadScroll ? launchpadScroll.contentEl : launchpadHost;
-      launchpad.className = 'min-h-full flex flex-col items-center justify-center text-center';
+      const launchpad = applyScrollFill(launchpadScroll, launchpadHost);
+      launchpad.className = 'h-full min-h-full flex flex-col items-center justify-center text-center';
       launchpad.innerHTML = `
         <div class="web-devkit-card max-w-md p-6 rounded-2xl shadow-2xl text-left">
           <div class="flex items-center space-x-3 mb-4">
@@ -566,7 +582,7 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/></svg>
             </span>
             <div>
-              <h3 class="text-base font-bold text-base-primary">Web DevKit v1.5.1</h3>
+              <h3 class="text-base font-bold text-base-primary">Web DevKit v1.5.2</h3>
               <p class="text-xs text-base-muted">Живой предпросмотр, Chrome-симуляция, DOM-линтер и шаблоны</p>
             </div>
           </div>
