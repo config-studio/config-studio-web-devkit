@@ -5,6 +5,7 @@
  * Auto-Closing Tags, Client-side DOM Structure Linter, and Web Blueprints Library.
  */
 
+import { escapeHtml, getCS } from '@config-studio/plugin-sdk';
 import { VOID_ELEMENTS, createHtmlCompletionProvider } from './dictionaries/html5.js';
 import { createPhpCompletionProvider } from './dictionaries/php.js';
 import { registerAutoClosingTags } from './features/autoclose.js';
@@ -13,7 +14,8 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
 
 (function() {
   const pluginId = 'web-devkit';
-  if (!window.ConfigStudio) {
+  const cs = getCS();
+  if (!cs) {
     console.warn('[WebDevKit] ConfigStudio API not found.');
     return;
   }
@@ -28,6 +30,13 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
   let activeAutocloseListener = null;
   let activeLinterInstance = null;
   let editorModelChangeBound = false;
+  const previewUiControllers = [];
+
+  function cleanupPreviewControllers() {
+    while (previewUiControllers.length > 0) {
+      previewUiControllers.pop()?.destroy?.();
+    }
+  }
 
   const WEB_EXTENSIONS = ['.html', '.htm', '.xhtml', '.php', '.phtml', '.svg', '.vue'];
 
@@ -348,16 +357,6 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
     }
   }
 
-  function escapeHtml(str) {
-    if (!str) return '';
-    return String(str)
-      .replace(/&/g, '&amp;')
-      .replace(/</g, '&lt;')
-      .replace(/>/g, '&gt;')
-      .replace(/"/g, '&quot;')
-      .replace(/'/g, '&#039;');
-  }
-
   function extractPageMeta(content) {
     if (!content) return { title: 'Document', favicon: null };
     const titleMatch = content.match(/<title[^>]*>([^<]+)<\/title>/i);
@@ -371,6 +370,7 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
   }
 
   function renderPreviewUI(container) {
+    cleanupPreviewControllers();
     container.innerHTML = '';
     const wrapper = document.createElement('div');
     wrapper.className = 'web-devkit-container flex flex-col h-full w-full bg-base-surface text-xs select-none';
@@ -445,17 +445,18 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
 
     const navBtns = document.createElement('div');
     navBtns.className = 'flex items-center gap-1 text-base-muted';
-    navBtns.innerHTML = `
-      <button class="p-1 hover:text-base-primary rounded hover:bg-base-surface cursor-pointer" title="Назад">←</button>
-      <button class="p-1 hover:text-base-primary rounded hover:bg-base-surface cursor-pointer" title="Вперед">→</button>
-    `;
-    const reloadBtn = document.createElement('button');
-    reloadBtn.className = 'p-1 hover:text-base-primary rounded hover:bg-base-surface text-accent transition flex items-center justify-center cursor-pointer';
-    reloadBtn.title = 'Обновить страницу';
-    reloadBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/></svg>';
-    reloadBtn.onclick = () => refreshPreview();
-    navBtns.appendChild(reloadBtn);
+    const reloadHost = document.createElement('div');
+    navBtns.appendChild(reloadHost);
     navBar.appendChild(navBtns);
+    previewUiControllers.push(
+      cs.ui.renderButton(reloadHost, {
+        label: '↻',
+        title: 'Обновить страницу',
+        variant: 'ghost',
+        size: 'xs',
+        onClick: () => refreshPreview()
+      })
+    );
 
     // Address Bar Input Box
     const addressBox = document.createElement('div');
@@ -473,46 +474,60 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
 
     addressBox.innerHTML = `
       <span class="text-xs text-accent flex items-center">${serverActive ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>' : '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>'}</span>
-      <span class="truncate">${hostUrl}</span>
+      <span class="truncate">${escapeHtml(hostUrl)}</span>
       ${statusBadgeHtml}
     `;
     navBar.appendChild(addressBox);
 
     // Blueprints Button (Option B - in Chrome Browser Bar)
-    const blueprintsBtn = document.createElement('button');
-    blueprintsBtn.id = 'web-devkit-blueprints-btn';
-    blueprintsBtn.className = 'px-2 py-1 rounded text-[11px] transition font-medium flex items-center gap-1.5 bg-base-surface hover:bg-base-surface-hover text-base-primary border border-base-border cursor-pointer shadow-sm';
-    blueprintsBtn.title = 'Библиотека веб-шаблонов (Blueprints): Tailwind Landing, Auth, Dashboard, PHP API';
-    blueprintsBtn.innerHTML = '<span class="text-xs">📐</span> Шаблоны';
-    blueprintsBtn.onclick = () => openBlueprintsModal();
-    navBar.appendChild(blueprintsBtn);
+    const blueprintsHost = document.createElement('div');
+    blueprintsHost.id = 'web-devkit-blueprints-btn';
+    navBar.appendChild(blueprintsHost);
+    previewUiControllers.push(
+      cs.ui.renderButton(blueprintsHost, {
+        label: '📐 Шаблоны',
+        title: 'Библиотека веб-шаблонов (Blueprints): Tailwind Landing, Auth, Dashboard, PHP API',
+        variant: 'secondary',
+        size: 'xs',
+        onClick: () => openBlueprintsModal()
+      })
+    );
 
     // Server controls
-    const serverBtn = document.createElement('button');
-    serverBtn.className = 'px-2 py-1 rounded text-[11px] transition font-medium flex items-center gap-1.5 cursor-pointer ' +
-      (serverActive ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30' : 'bg-base-surface hover:bg-base-surface-hover text-base-primary border border-base-border');
-    serverBtn.innerHTML = serverActive 
-      ? '<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block animate-pulse"></span> :8085' 
-      : '<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" class="inline"><polygon points="5 3 19 12 5 21 5 3"/></svg> Сервер :8085';
-    serverBtn.onclick = async () => {
-      if (serverActive) {
-        await stopServer();
-      } else {
-        await startServer();
-      }
-      renderPreviewUI(container);
-    };
-    navBar.appendChild(serverBtn);
+    const serverHost = document.createElement('div');
+    navBar.appendChild(serverHost);
+    previewUiControllers.push(
+      cs.ui.renderButton(serverHost, {
+        html: serverActive
+          ? '<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block animate-pulse mr-1"></span>:8085'
+          : '▶ Сервер :8085',
+        variant: serverActive ? 'secondary' : 'outline',
+        size: 'xs',
+        onClick: async () => {
+          if (serverActive) {
+            await stopServer();
+          } else {
+            await startServer();
+          }
+          renderPreviewUI(container);
+        }
+      })
+    );
 
     if (serverActive) {
-      const openExternalBtn = document.createElement('button');
-      openExternalBtn.className = 'p-1 hover:bg-base-surface rounded text-base-muted hover:text-base-primary transition flex items-center justify-center cursor-pointer';
-      openExternalBtn.title = 'Открыть в отдельной вкладке браузера';
-      openExternalBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M10 14L21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>';
-      openExternalBtn.onclick = () => {
-        window.open(hostUrl, '_blank');
-      };
-      navBar.appendChild(openExternalBtn);
+      const openExternalHost = document.createElement('div');
+      navBar.appendChild(openExternalHost);
+      previewUiControllers.push(
+        cs.ui.renderButton(openExternalHost, {
+          label: '↗',
+          title: 'Открыть в отдельной вкладке браузера',
+          variant: 'ghost',
+          size: 'xs',
+          onClick: () => {
+            window.open(hostUrl, '_blank');
+          }
+        })
+      );
     }
 
     browserBar.appendChild(navBar);
@@ -537,12 +552,13 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
       wrapper.appendChild(frameScrollHost);
       container.appendChild(wrapper);
 
-      const frameScroll = window.ConfigStudio?.ui?.renderScrollArea?.(frameScrollHost, {
+      const frameScroll = cs.ui?.renderScrollArea?.(frameScrollHost, {
         orientation: 'both',
         fillHeight: true,
         className: 'h-full p-2',
         contentClassName: 'h-full flex items-center justify-center'
       });
+      if (frameScroll) previewUiControllers.push(frameScroll);
       const frameTarget = applyScrollFill(frameScroll, frameScrollHost);
       frameTarget.className = 'h-full flex items-center justify-center';
       frameTarget.style.height = '100%';
@@ -567,12 +583,13 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
       wrapper.appendChild(launchpadHost);
       container.appendChild(wrapper);
 
-      const launchpadScroll = window.ConfigStudio?.ui?.renderScrollArea?.(launchpadHost, {
+      const launchpadScroll = cs.ui?.renderScrollArea?.(launchpadHost, {
         orientation: 'both',
         fillHeight: true,
         className: 'h-full p-6',
         contentClassName: 'h-full flex flex-col items-center justify-center text-center'
       });
+      if (launchpadScroll) previewUiControllers.push(launchpadScroll);
       const launchpad = applyScrollFill(launchpadScroll, launchpadHost);
       launchpad.className = 'h-full min-h-full flex flex-col items-center justify-center text-center';
       launchpad.innerHTML = `
@@ -582,13 +599,13 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/></svg>
             </span>
             <div>
-              <h3 class="text-base font-bold text-base-primary">Web DevKit v1.5.2</h3>
+              <h3 class="text-base font-bold text-base-primary">Web DevKit v1.5.3</h3>
               <p class="text-xs text-base-muted">Живой предпросмотр, Chrome-симуляция, DOM-линтер и шаблоны</p>
             </div>
           </div>
           <div class="p-3 mb-4 rounded-xl bg-base-default border border-base-border text-xs text-base-secondary">
             <span class="text-base-muted">Активный файл:</span> 
-            <span class="font-mono text-accent font-semibold">${file ? file.name : 'файл не открыт'}</span>
+            <span class="font-mono text-accent font-semibold">${file ? escapeHtml(file.name) : 'файл не открыт'}</span>
             <div class="mt-1 text-[11px] text-base-muted">
               ${file ? 'Файл не является веб-страницей. Вы можете быстро создать шаблон:' : 'Откройте или создайте HTML/PHP файл.'}
             </div>
@@ -605,9 +622,7 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
               <span class="text-[10px] text-base-muted font-normal mt-0.5">PHP скрипт с сервером</span>
             </button>
           </div>
-          <button id="devkit-open-blueprints" class="w-full py-2 px-3 rounded-xl bg-base-surface hover:bg-base-surface-hover border border-base-border text-base-primary font-medium text-xs flex items-center justify-center gap-2 transition cursor-pointer">
-            <span>📐</span> Открыть библиотеку шаблонов (Blueprints)
-          </button>
+          <div id="devkit-open-blueprints" class="w-full"></div>
         </div>
       `;
       wrapper.appendChild(launchpad);
@@ -633,7 +648,15 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
 
       const blueprintsLaunchpadBtn = wrapper.querySelector('#devkit-open-blueprints');
       if (blueprintsLaunchpadBtn) {
-        blueprintsLaunchpadBtn.onclick = () => openBlueprintsModal();
+        previewUiControllers.push(
+          cs.ui.renderButton(blueprintsLaunchpadBtn, {
+            label: '📐 Открыть библиотеку шаблонов (Blueprints)',
+            variant: 'secondary',
+            size: 'sm',
+            className: 'w-full',
+            onClick: () => openBlueprintsModal()
+          })
+        );
       }
     }
   }

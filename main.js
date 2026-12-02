@@ -1,4 +1,15 @@
 var ConfigStudioWebDevKitPlugin = (() => {
+  // node_modules/@config-studio/plugin-sdk/dist/index.mjs
+  function getCS() {
+    if (typeof window !== "undefined" && window.ConfigStudio) {
+      return window.ConfigStudio;
+    }
+    return globalThis.ConfigStudio;
+  }
+  function escapeHtml(value) {
+    return String(value ?? "").replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+  }
+
   // src/dictionaries/html5.js
   var VOID_ELEMENTS = /* @__PURE__ */ new Set([
     "area",
@@ -1153,9 +1164,17 @@ try {
 
   // src/features/blueprintsModal.js
   var activeModalCtrl = null;
+  var uiControllers = [];
+  function cleanupUiControllers() {
+    while (uiControllers.length > 0) {
+      uiControllers.pop()?.destroy?.();
+    }
+  }
   function openBlueprintsModal() {
     closeBlueprintsModal();
-    const modal = window.ConfigStudio.ui.renderModal({
+    const cs = getCS();
+    if (!cs?.ui) return;
+    const modal = cs.ui.renderModal({
       id: "web-devkit-blueprints-modal",
       title: "\u0411\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0430 \u0432\u0435\u0431-\u0448\u0430\u0431\u043B\u043E\u043D\u043E\u0432 (Blueprints)",
       subtitle: "\u0413\u043E\u0442\u043E\u0432\u044B\u0435 \u0430\u0434\u0430\u043F\u0442\u0438\u0432\u043D\u044B\u0435 \u0448\u0430\u0431\u043B\u043E\u043D\u044B HTML5, Tailwind CSS \u0438 PHP \u0434\u043B\u044F \u043C\u0433\u043D\u043E\u0432\u0435\u043D\u043D\u043E\u0433\u043E \u0441\u0442\u0430\u0440\u0442\u0430",
@@ -1164,84 +1183,98 @@ try {
       height: "full",
       allowMaximize: true,
       onClose: () => {
+        cleanupUiControllers();
         activeModalCtrl = null;
       }
     });
     const body = modal.bodyEl;
     body.className = "p-5 grid grid-cols-1 md:grid-cols-2 gap-4 text-xs";
-    for (const bp of WEB_BLUEPRINTS) {
+    WEB_BLUEPRINTS.forEach((bp, idx) => {
       const card = document.createElement("div");
       card.className = "p-5 rounded-xl border border-base-border bg-base-surface hover:border-accent/50 transition flex flex-col justify-between group";
+      const iconGlyph = bp.icon === "server" ? "\u{1F418}" : bp.icon === "lock" ? "\u{1F510}" : bp.icon === "grid" ? "\u{1F4CA}" : bp.icon === "file-text" ? "\u{1F4DD}" : "\u26A1";
       card.innerHTML = `
       <div>
         <div class="flex items-start justify-between gap-2 mb-2">
           <div class="flex items-center gap-2">
-            <span class="text-lg">${bp.icon === "server" ? "\u{1F418}" : bp.icon === "lock" ? "\u{1F510}" : bp.icon === "grid" ? "\u{1F4CA}" : bp.icon === "file-text" ? "\u{1F4DD}" : "\u26A1"}</span>
-            <h3 class="text-sm font-bold text-[var(--text-primary)] group-hover:text-accent transition">${bp.name}</h3>
+            <span class="text-lg">${iconGlyph}</span>
+            <h3 class="text-sm font-bold text-[var(--text-primary)] group-hover:text-accent transition">${escapeHtml(bp.name)}</h3>
           </div>
           <span class="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-accent/15 text-accent border border-accent/30 shrink-0">
-            ${bp.badge}
+            ${escapeHtml(bp.badge)}
           </span>
         </div>
-        <p class="text-xs text-[var(--text-muted)] leading-relaxed mb-4">${bp.description}</p>
+        <p class="text-xs text-[var(--text-muted)] leading-relaxed mb-4">${escapeHtml(bp.description)}</p>
       </div>
       <div class="pt-3 border-t border-base-border/50 flex items-center justify-between gap-2">
-        <span class="text-[11px] font-mono text-[var(--text-muted)] truncate">\u0424\u0430\u0439\u043B: ${bp.filename}</span>
+        <span class="text-[11px] font-mono text-[var(--text-muted)] truncate">\u0424\u0430\u0439\u043B: ${escapeHtml(bp.filename)}</span>
         <div class="flex items-center gap-2 shrink-0">
-          <button data-action="insert" data-id="${bp.id}" class="px-3 py-1.5 rounded-lg bg-base-surface hover:bg-base-surface-hover/80 text-[var(--text-primary)] text-xs font-medium border border-base-border transition cursor-pointer" title="\u0417\u0430\u043C\u0435\u043D\u0438\u0442\u044C \u0441\u043E\u0434\u0435\u0440\u0436\u0438\u043C\u043E\u0435 \u0432 \u043E\u0442\u043A\u0440\u044B\u0442\u043E\u043C \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0435">
-            \u0412\u0441\u0442\u0430\u0432\u0438\u0442\u044C
-          </button>
-          <button data-action="create" data-id="${bp.id}" class="px-3 py-1.5 rounded-lg bg-accent text-slate-950 hover:bg-accent/90 text-xs font-bold transition shadow-sm cursor-pointer" title="\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0439 \u0444\u0430\u0439\u043B ${bp.filename}">
-            \u0421\u043E\u0437\u0434\u0430\u0442\u044C ${bp.filename}
-          </button>
+          <div id="bp-insert-host-${idx}"></div>
+          <div id="bp-create-host-${idx}"></div>
         </div>
       </div>
     `;
       body.appendChild(card);
-    }
-    body.onclick = async (e) => {
-      const target = e.target.closest("button[data-action]");
-      if (!target) return;
-      const action = target.getAttribute("data-action");
-      const id = target.getAttribute("data-id");
-      const bp = WEB_BLUEPRINTS.find((b) => b.id === id);
-      if (!bp) return;
-      if (action === "insert") {
-        try {
-          const editor = window.ConfigStudio.getEditor ? window.ConfigStudio.getEditor() : null;
-          if (editor && typeof editor.setValue === "function") {
-            editor.setValue(bp.content);
-            window.ConfigStudio.showNotification?.(`\u0428\u0430\u0431\u043B\u043E\u043D \xAB${bp.name}\xBB \u0432\u0441\u0442\u0430\u0432\u043B\u0435\u043D \u0432 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440`, "success");
-            closeBlueprintsModal();
-          } else {
-            window.ConfigStudio.showNotification?.("\u0420\u0435\u0434\u0430\u043A\u0442\u043E\u0440 \u043D\u0435 \u0430\u043A\u0442\u0438\u0432\u0435\u043D. \u0421\u043E\u0437\u0434\u0430\u0439\u0442\u0435 \u0444\u0430\u0439\u043B.", "warning");
-          }
-        } catch (err) {
-          console.error("[WebDevKit] Error inserting blueprint:", err);
-        }
-      } else if (action === "create") {
-        try {
-          if (typeof window.ConfigStudio.createFile === "function") {
-            await window.ConfigStudio.createFile(bp.filename, bp.content);
-            window.ConfigStudio.showNotification?.(`\u0424\u0430\u0439\u043B ${bp.filename} \u0441\u043E\u0437\u0434\u0430\u043D \u0441 \u0448\u0430\u0431\u043B\u043E\u043D\u043E\u043C \xAB${bp.name}\xBB!`, "success");
-            closeBlueprintsModal();
-          } else {
-            const editor = window.ConfigStudio.getEditor ? window.ConfigStudio.getEditor() : null;
-            if (editor && typeof editor.setValue === "function") {
-              editor.setValue(bp.content);
-              window.ConfigStudio.showNotification?.(`\u0428\u0430\u0431\u043B\u043E\u043D \xAB${bp.name}\xBB \u0432\u0441\u0442\u0430\u0432\u043B\u0435\u043D \u0432 \u043E\u0442\u043A\u0440\u044B\u0442\u044B\u0439 \u0444\u0430\u0439\u043B.`, "info");
-              closeBlueprintsModal();
+      const insertHost = card.querySelector(`#bp-insert-host-${idx}`);
+      if (insertHost) {
+        uiControllers.push(
+          cs.ui.renderButton(insertHost, {
+            label: "\u0412\u0441\u0442\u0430\u0432\u0438\u0442\u044C",
+            title: "\u0417\u0430\u043C\u0435\u043D\u0438\u0442\u044C \u0441\u043E\u0434\u0435\u0440\u0436\u0438\u043C\u043E\u0435 \u0432 \u043E\u0442\u043A\u0440\u044B\u0442\u043E\u043C \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440\u0435",
+            variant: "secondary",
+            size: "xs",
+            onClick: () => {
+              try {
+                const editor = cs.getEditor ? cs.getEditor() : null;
+                if (editor && typeof editor.setValue === "function") {
+                  editor.setValue(bp.content);
+                  cs.showNotification?.(`\u0428\u0430\u0431\u043B\u043E\u043D \xAB${bp.name}\xBB \u0432\u0441\u0442\u0430\u0432\u043B\u0435\u043D \u0432 \u0440\u0435\u0434\u0430\u043A\u0442\u043E\u0440`, "success");
+                  closeBlueprintsModal();
+                } else {
+                  cs.showNotification?.("\u0420\u0435\u0434\u0430\u043A\u0442\u043E\u0440 \u043D\u0435 \u0430\u043A\u0442\u0438\u0432\u0435\u043D. \u0421\u043E\u0437\u0434\u0430\u0439\u0442\u0435 \u0444\u0430\u0439\u043B.", "warning");
+                }
+              } catch (err) {
+                console.error("[WebDevKit] Error inserting blueprint:", err);
+              }
             }
-          }
-        } catch (err) {
-          console.error("[WebDevKit] Error creating file for blueprint:", err);
-          window.ConfigStudio.showNotification?.(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0438\u044F \u0444\u0430\u0439\u043B\u0430: ${err.message || err}`, "error");
-        }
+          })
+        );
       }
-    };
+      const createHost = card.querySelector(`#bp-create-host-${idx}`);
+      if (createHost) {
+        uiControllers.push(
+          cs.ui.renderButton(createHost, {
+            label: `\u0421\u043E\u0437\u0434\u0430\u0442\u044C ${bp.filename}`,
+            title: `\u0421\u043E\u0437\u0434\u0430\u0442\u044C \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u044B\u0439 \u0444\u0430\u0439\u043B ${bp.filename}`,
+            variant: "primary",
+            size: "xs",
+            onClick: async () => {
+              try {
+                if (typeof cs.createFile === "function") {
+                  await cs.createFile(bp.filename, bp.content);
+                  cs.showNotification?.(`\u0424\u0430\u0439\u043B ${bp.filename} \u0441\u043E\u0437\u0434\u0430\u043D \u0441 \u0448\u0430\u0431\u043B\u043E\u043D\u043E\u043C \xAB${bp.name}\xBB!`, "success");
+                  closeBlueprintsModal();
+                } else {
+                  const editor = cs.getEditor ? cs.getEditor() : null;
+                  if (editor && typeof editor.setValue === "function") {
+                    editor.setValue(bp.content);
+                    cs.showNotification?.(`\u0428\u0430\u0431\u043B\u043E\u043D \xAB${bp.name}\xBB \u0432\u0441\u0442\u0430\u0432\u043B\u0435\u043D \u0432 \u043E\u0442\u043A\u0440\u044B\u0442\u044B\u0439 \u0444\u0430\u0439\u043B.`, "info");
+                    closeBlueprintsModal();
+                  }
+                }
+              } catch (err) {
+                console.error("[WebDevKit] Error creating file for blueprint:", err);
+                cs.showNotification?.(`\u041E\u0448\u0438\u0431\u043A\u0430 \u0441\u043E\u0437\u0434\u0430\u043D\u0438\u044F \u0444\u0430\u0439\u043B\u0430: ${err.message || err}`, "error");
+              }
+            }
+          })
+        );
+      }
+    });
     activeModalCtrl = modal;
   }
   function closeBlueprintsModal() {
+    cleanupUiControllers();
     if (activeModalCtrl) {
       activeModalCtrl.close();
       activeModalCtrl = null;
@@ -1251,7 +1284,8 @@ try {
   // src/index.js
   (function() {
     const pluginId = "web-devkit";
-    if (!window.ConfigStudio) {
+    const cs = getCS();
+    if (!cs) {
       console.warn("[WebDevKit] ConfigStudio API not found.");
       return;
     }
@@ -1265,6 +1299,12 @@ try {
     let activeAutocloseListener = null;
     let activeLinterInstance = null;
     let editorModelChangeBound = false;
+    const previewUiControllers = [];
+    function cleanupPreviewControllers() {
+      while (previewUiControllers.length > 0) {
+        previewUiControllers.pop()?.destroy?.();
+      }
+    }
     const WEB_EXTENSIONS = [".html", ".htm", ".xhtml", ".php", ".phtml", ".svg", ".vue"];
     const isWebFile = (file) => {
       if (!file) return false;
@@ -1536,10 +1576,6 @@ try {
         scheduleRealtimeUpdate();
       }
     }
-    function escapeHtml(str) {
-      if (!str) return "";
-      return String(str).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#039;");
-    }
     function extractPageMeta(content) {
       if (!content) return { title: "Document", favicon: null };
       const titleMatch = content.match(/<title[^>]*>([^<]+)<\/title>/i);
@@ -1550,6 +1586,7 @@ try {
       return { title, favicon };
     }
     function renderPreviewUI(container) {
+      cleanupPreviewControllers();
       container.innerHTML = "";
       const wrapper = document.createElement("div");
       wrapper.className = "web-devkit-container flex flex-col h-full w-full bg-base-surface text-xs select-none";
@@ -1603,17 +1640,18 @@ try {
       navBar.className = "web-devkit-nav-bar flex items-center gap-2 px-3 py-1.5";
       const navBtns = document.createElement("div");
       navBtns.className = "flex items-center gap-1 text-base-muted";
-      navBtns.innerHTML = `
-      <button class="p-1 hover:text-base-primary rounded hover:bg-base-surface cursor-pointer" title="\u041D\u0430\u0437\u0430\u0434">\u2190</button>
-      <button class="p-1 hover:text-base-primary rounded hover:bg-base-surface cursor-pointer" title="\u0412\u043F\u0435\u0440\u0435\u0434">\u2192</button>
-    `;
-      const reloadBtn = document.createElement("button");
-      reloadBtn.className = "p-1 hover:text-base-primary rounded hover:bg-base-surface text-accent transition flex items-center justify-center cursor-pointer";
-      reloadBtn.title = "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0443";
-      reloadBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/></svg>';
-      reloadBtn.onclick = () => refreshPreview();
-      navBtns.appendChild(reloadBtn);
+      const reloadHost = document.createElement("div");
+      navBtns.appendChild(reloadHost);
       navBar.appendChild(navBtns);
+      previewUiControllers.push(
+        cs.ui.renderButton(reloadHost, {
+          label: "\u21BB",
+          title: "\u041E\u0431\u043D\u043E\u0432\u0438\u0442\u044C \u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0443",
+          variant: "ghost",
+          size: "xs",
+          onClick: () => refreshPreview()
+        })
+      );
       const addressBox = document.createElement("div");
       addressBox.className = "web-devkit-address-box flex-1 flex items-center gap-2 px-2.5 py-1 rounded-lg font-mono text-[11px] truncate shadow-inner";
       const serverActive = Boolean(serverProcess);
@@ -1621,38 +1659,53 @@ try {
       const statusBadgeHtml = serverActive ? '<span class="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-semibold font-sans flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> 200 OK (:8085)</span>' : realtimeEnabled ? '<span class="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-semibold font-sans flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> \u26A1 Real-Time</span>' : '<span class="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-base-surface text-base-muted font-sans">Static</span>';
       addressBox.innerHTML = `
       <span class="text-xs text-accent flex items-center">${serverActive ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>' : '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>'}</span>
-      <span class="truncate">${hostUrl}</span>
+      <span class="truncate">${escapeHtml(hostUrl)}</span>
       ${statusBadgeHtml}
     `;
       navBar.appendChild(addressBox);
-      const blueprintsBtn = document.createElement("button");
-      blueprintsBtn.id = "web-devkit-blueprints-btn";
-      blueprintsBtn.className = "px-2 py-1 rounded text-[11px] transition font-medium flex items-center gap-1.5 bg-base-surface hover:bg-base-surface-hover text-base-primary border border-base-border cursor-pointer shadow-sm";
-      blueprintsBtn.title = "\u0411\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0430 \u0432\u0435\u0431-\u0448\u0430\u0431\u043B\u043E\u043D\u043E\u0432 (Blueprints): Tailwind Landing, Auth, Dashboard, PHP API";
-      blueprintsBtn.innerHTML = '<span class="text-xs">\u{1F4D0}</span> \u0428\u0430\u0431\u043B\u043E\u043D\u044B';
-      blueprintsBtn.onclick = () => openBlueprintsModal();
-      navBar.appendChild(blueprintsBtn);
-      const serverBtn = document.createElement("button");
-      serverBtn.className = "px-2 py-1 rounded text-[11px] transition font-medium flex items-center gap-1.5 cursor-pointer " + (serverActive ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/30" : "bg-base-surface hover:bg-base-surface-hover text-base-primary border border-base-border");
-      serverBtn.innerHTML = serverActive ? '<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block animate-pulse"></span> :8085' : '<svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" class="inline"><polygon points="5 3 19 12 5 21 5 3"/></svg> \u0421\u0435\u0440\u0432\u0435\u0440 :8085';
-      serverBtn.onclick = async () => {
-        if (serverActive) {
-          await stopServer();
-        } else {
-          await startServer();
-        }
-        renderPreviewUI(container);
-      };
-      navBar.appendChild(serverBtn);
+      const blueprintsHost = document.createElement("div");
+      blueprintsHost.id = "web-devkit-blueprints-btn";
+      navBar.appendChild(blueprintsHost);
+      previewUiControllers.push(
+        cs.ui.renderButton(blueprintsHost, {
+          label: "\u{1F4D0} \u0428\u0430\u0431\u043B\u043E\u043D\u044B",
+          title: "\u0411\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0430 \u0432\u0435\u0431-\u0448\u0430\u0431\u043B\u043E\u043D\u043E\u0432 (Blueprints): Tailwind Landing, Auth, Dashboard, PHP API",
+          variant: "secondary",
+          size: "xs",
+          onClick: () => openBlueprintsModal()
+        })
+      );
+      const serverHost = document.createElement("div");
+      navBar.appendChild(serverHost);
+      previewUiControllers.push(
+        cs.ui.renderButton(serverHost, {
+          html: serverActive ? '<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block animate-pulse mr-1"></span>:8085' : "\u25B6 \u0421\u0435\u0440\u0432\u0435\u0440 :8085",
+          variant: serverActive ? "secondary" : "outline",
+          size: "xs",
+          onClick: async () => {
+            if (serverActive) {
+              await stopServer();
+            } else {
+              await startServer();
+            }
+            renderPreviewUI(container);
+          }
+        })
+      );
       if (serverActive) {
-        const openExternalBtn = document.createElement("button");
-        openExternalBtn.className = "p-1 hover:bg-base-surface rounded text-base-muted hover:text-base-primary transition flex items-center justify-center cursor-pointer";
-        openExternalBtn.title = "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0432 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u043E\u0439 \u0432\u043A\u043B\u0430\u0434\u043A\u0435 \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0430";
-        openExternalBtn.innerHTML = '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 3h6v6M10 14L21 3M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/></svg>';
-        openExternalBtn.onclick = () => {
-          window.open(hostUrl, "_blank");
-        };
-        navBar.appendChild(openExternalBtn);
+        const openExternalHost = document.createElement("div");
+        navBar.appendChild(openExternalHost);
+        previewUiControllers.push(
+          cs.ui.renderButton(openExternalHost, {
+            label: "\u2197",
+            title: "\u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0432 \u043E\u0442\u0434\u0435\u043B\u044C\u043D\u043E\u0439 \u0432\u043A\u043B\u0430\u0434\u043A\u0435 \u0431\u0440\u0430\u0443\u0437\u0435\u0440\u0430",
+            variant: "ghost",
+            size: "xs",
+            onClick: () => {
+              window.open(hostUrl, "_blank");
+            }
+          })
+        );
       }
       browserBar.appendChild(navBar);
       wrapper.appendChild(browserBar);
@@ -1670,12 +1723,13 @@ try {
         frameScrollHost.className = "web-devkit-viewport flex-1 min-h-0 h-full";
         wrapper.appendChild(frameScrollHost);
         container.appendChild(wrapper);
-        const frameScroll = window.ConfigStudio?.ui?.renderScrollArea?.(frameScrollHost, {
+        const frameScroll = cs.ui?.renderScrollArea?.(frameScrollHost, {
           orientation: "both",
           fillHeight: true,
           className: "h-full p-2",
           contentClassName: "h-full flex items-center justify-center"
         });
+        if (frameScroll) previewUiControllers.push(frameScroll);
         const frameTarget = applyScrollFill(frameScroll, frameScrollHost);
         frameTarget.className = "h-full flex items-center justify-center";
         frameTarget.style.height = "100%";
@@ -1695,12 +1749,13 @@ try {
         launchpadHost.className = "web-devkit-viewport flex-1 min-h-0 h-full";
         wrapper.appendChild(launchpadHost);
         container.appendChild(wrapper);
-        const launchpadScroll = window.ConfigStudio?.ui?.renderScrollArea?.(launchpadHost, {
+        const launchpadScroll = cs.ui?.renderScrollArea?.(launchpadHost, {
           orientation: "both",
           fillHeight: true,
           className: "h-full p-6",
           contentClassName: "h-full flex flex-col items-center justify-center text-center"
         });
+        if (launchpadScroll) previewUiControllers.push(launchpadScroll);
         const launchpad = applyScrollFill(launchpadScroll, launchpadHost);
         launchpad.className = "h-full min-h-full flex flex-col items-center justify-center text-center";
         launchpad.innerHTML = `
@@ -1710,13 +1765,13 @@ try {
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/></svg>
             </span>
             <div>
-              <h3 class="text-base font-bold text-base-primary">Web DevKit v1.5.2</h3>
+              <h3 class="text-base font-bold text-base-primary">Web DevKit v1.5.3</h3>
               <p class="text-xs text-base-muted">\u0416\u0438\u0432\u043E\u0439 \u043F\u0440\u0435\u0434\u043F\u0440\u043E\u0441\u043C\u043E\u0442\u0440, Chrome-\u0441\u0438\u043C\u0443\u043B\u044F\u0446\u0438\u044F, DOM-\u043B\u0438\u043D\u0442\u0435\u0440 \u0438 \u0448\u0430\u0431\u043B\u043E\u043D\u044B</p>
             </div>
           </div>
           <div class="p-3 mb-4 rounded-xl bg-base-default border border-base-border text-xs text-base-secondary">
             <span class="text-base-muted">\u0410\u043A\u0442\u0438\u0432\u043D\u044B\u0439 \u0444\u0430\u0439\u043B:</span> 
-            <span class="font-mono text-accent font-semibold">${file ? file.name : "\u0444\u0430\u0439\u043B \u043D\u0435 \u043E\u0442\u043A\u0440\u044B\u0442"}</span>
+            <span class="font-mono text-accent font-semibold">${file ? escapeHtml(file.name) : "\u0444\u0430\u0439\u043B \u043D\u0435 \u043E\u0442\u043A\u0440\u044B\u0442"}</span>
             <div class="mt-1 text-[11px] text-base-muted">
               ${file ? "\u0424\u0430\u0439\u043B \u043D\u0435 \u044F\u0432\u043B\u044F\u0435\u0442\u0441\u044F \u0432\u0435\u0431-\u0441\u0442\u0440\u0430\u043D\u0438\u0446\u0435\u0439. \u0412\u044B \u043C\u043E\u0436\u0435\u0442\u0435 \u0431\u044B\u0441\u0442\u0440\u043E \u0441\u043E\u0437\u0434\u0430\u0442\u044C \u0448\u0430\u0431\u043B\u043E\u043D:" : "\u041E\u0442\u043A\u0440\u043E\u0439\u0442\u0435 \u0438\u043B\u0438 \u0441\u043E\u0437\u0434\u0430\u0439\u0442\u0435 HTML/PHP \u0444\u0430\u0439\u043B."}
             </div>
@@ -1733,9 +1788,7 @@ try {
               <span class="text-[10px] text-base-muted font-normal mt-0.5">PHP \u0441\u043A\u0440\u0438\u043F\u0442 \u0441 \u0441\u0435\u0440\u0432\u0435\u0440\u043E\u043C</span>
             </button>
           </div>
-          <button id="devkit-open-blueprints" class="w-full py-2 px-3 rounded-xl bg-base-surface hover:bg-base-surface-hover border border-base-border text-base-primary font-medium text-xs flex items-center justify-center gap-2 transition cursor-pointer">
-            <span>\u{1F4D0}</span> \u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0431\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0443 \u0448\u0430\u0431\u043B\u043E\u043D\u043E\u0432 (Blueprints)
-          </button>
+          <div id="devkit-open-blueprints" class="w-full"></div>
         </div>
       `;
         wrapper.appendChild(launchpad);
@@ -1776,7 +1829,15 @@ try {
         }
         const blueprintsLaunchpadBtn = wrapper.querySelector("#devkit-open-blueprints");
         if (blueprintsLaunchpadBtn) {
-          blueprintsLaunchpadBtn.onclick = () => openBlueprintsModal();
+          previewUiControllers.push(
+            cs.ui.renderButton(blueprintsLaunchpadBtn, {
+              label: "\u{1F4D0} \u041E\u0442\u043A\u0440\u044B\u0442\u044C \u0431\u0438\u0431\u043B\u0438\u043E\u0442\u0435\u043A\u0443 \u0448\u0430\u0431\u043B\u043E\u043D\u043E\u0432 (Blueprints)",
+              variant: "secondary",
+              size: "sm",
+              className: "w-full",
+              onClick: () => openBlueprintsModal()
+            })
+          );
         }
       }
     }

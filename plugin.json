@@ -1,7 +1,7 @@
 {
   "id": "web-devkit",
   "name": "Web DevKit",
-  "version": "1.5.2",
+  "version": "1.5.3",
   "description": "HTML & PHP Live Preview с рендерингом в реальном времени, симуляцией вкладки Chrome, сервером :8085, словарями HTML5/PHP, автозакрытием тегов, DOM-линтером и библиотекой веб-шаблонов",
   "author": "Config Studio Team",
   "icon": "globe",
@@ -44,5 +44,5 @@
     ],
     "hotkey": "F5"
   },
-  "minAppVersion": "2.3.12"
+  "minAppVersion": "2.3.18"
 }
