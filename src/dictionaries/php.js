@@ -186,33 +186,63 @@ export const PHP_SNIPPETS = [
 
 export function createPhpCompletionProvider() {
   return {
-    triggerCharacters: ['$', '>', ':', ' ', '_', '\\'],
+    triggerCharacters: ['$', '>', ':', '_', '\\'],
     provideCompletionItems: function(model, position) {
-      const monaco = window.ConfigStudio ? window.ConfigStudio.getMonaco() : null;
+      const monaco = (typeof window !== 'undefined' && window.ConfigStudio) ? window.ConfigStudio.getMonaco() : null;
       const snippetKind = monaco ? monaco.languages.CompletionItemKind.Snippet : 27;
       const funcKind = monaco ? monaco.languages.CompletionItemKind.Function : 1;
       const varKind = monaco ? monaco.languages.CompletionItemKind.Variable : 4;
 
+      const lineContent = model.getLineContent(position.lineNumber);
+      const textBefore = lineContent.slice(0, position.column - 1);
+      const word = typeof model.getWordUntilPosition === 'function'
+        ? model.getWordUntilPosition(position)
+        : { startColumn: position.column, endColumn: position.column, word: '' };
+
+      const wordRange = {
+        startLineNumber: position.lineNumber,
+        endLineNumber: position.lineNumber,
+        startColumn: word.startColumn,
+        endColumn: position.column
+      };
+
+      const dollarMatch = textBefore.match(/\$[a-zA-Z0-9_]*$/);
+      const varRange = dollarMatch
+        ? {
+            startLineNumber: position.lineNumber,
+            endLineNumber: position.lineNumber,
+            startColumn: position.column - dollarMatch[0].length,
+            endColumn: position.column
+          }
+        : wordRange;
+
       const suggestions = [];
+
+      // Superglobals ($): clean match when user types $ or $_...
+      for (const sg of PHP_SUPERGLOBALS) {
+        suggestions.push({
+          label: sg.name,
+          filterText: sg.name,
+          kind: varKind,
+          range: varRange,
+          insertText: sg.name,
+          documentation: sg.doc
+        });
+      }
+
+      if (dollarMatch) {
+        return { suggestions };
+      }
 
       // 1. Language Snippets
       for (const s of PHP_SNIPPETS) {
         suggestions.push({
           label: s.label,
           kind: snippetKind,
+          range: wordRange,
           insertText: s.insertText,
           insertTextRules: 4,
           documentation: s.documentation
-        });
-      }
-
-      // 2. Superglobals ($)
-      for (const sg of PHP_SUPERGLOBALS) {
-        suggestions.push({
-          label: sg.name,
-          kind: varKind,
-          insertText: sg.name,
-          documentation: sg.doc
         });
       }
 
@@ -221,6 +251,7 @@ export function createPhpCompletionProvider() {
         suggestions.push({
           label: f.name,
           kind: funcKind,
+          range: wordRange,
           insertText: `${f.name}(\${1})`,
           insertTextRules: 4,
           detail: f.sig,

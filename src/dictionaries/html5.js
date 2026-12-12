@@ -232,25 +232,45 @@ export function createHtmlCompletionProvider() {
   return {
     triggerCharacters: ['<', '!', ' ', '.', ':', '-'],
     provideCompletionItems: function(model, position) {
-      const monaco = window.ConfigStudio ? window.ConfigStudio.getMonaco() : null;
+      const monaco = (typeof window !== 'undefined' && window.ConfigStudio) ? window.ConfigStudio.getMonaco() : null;
       const snippetKind = monaco ? monaco.languages.CompletionItemKind.Snippet : 27;
       const propertyKind = monaco ? monaco.languages.CompletionItemKind.Property : 10;
       const tagKind = monaco ? monaco.languages.CompletionItemKind.Keyword : 14;
 
       const lineContent = model.getLineContent(position.lineNumber);
       const textUntilPosition = lineContent.substring(0, position.column - 1);
+      const word = typeof model.getWordUntilPosition === 'function'
+        ? model.getWordUntilPosition(position)
+        : { startColumn: position.column, endColumn: position.column, word: '' };
+      const hasLeadingLt = word.startColumn > 1 && lineContent[word.startColumn - 2] === '<';
+
+      const wordRange = {
+        startLineNumber: position.lineNumber,
+        endLineNumber: position.lineNumber,
+        startColumn: word.startColumn,
+        endColumn: position.column
+      };
+      const tagRange = {
+        startLineNumber: position.lineNumber,
+        endLineNumber: position.lineNumber,
+        startColumn: hasLeadingLt ? word.startColumn - 1 : word.startColumn,
+        endColumn: position.column
+      };
 
       const suggestions = [];
 
       // 1. Snippets (html5, form-post, card-tailwind, nav-bar)
-      for (const s of HTML_SNIPPETS) {
-        suggestions.push({
-          label: s.label,
-          kind: snippetKind,
-          insertText: s.insertText,
-          insertTextRules: 4, // InsertAsSnippet
-          documentation: s.documentation
-        });
+      if (!hasLeadingLt) {
+        for (const s of HTML_SNIPPETS) {
+          suggestions.push({
+            label: s.label,
+            kind: snippetKind,
+            range: wordRange,
+            insertText: s.insertText,
+            insertTextRules: 4, // InsertAsSnippet
+            documentation: s.documentation
+          });
+        }
       }
 
       // Check context: are we inside a tag attribute or typing a tag name?
@@ -262,16 +282,18 @@ export function createHtmlCompletionProvider() {
 
         if (isTypingAttr) {
           // Suggest attributes
+          const attrSuggestions = [];
           for (const attr of COMMON_ATTRIBUTES) {
-            suggestions.push({
+            attrSuggestions.push({
               label: attr.name,
               kind: propertyKind,
+              range: wordRange,
               insertText: `${attr.name}="\${1}"`,
               insertTextRules: 4,
               documentation: attr.doc
             });
           }
-          return { suggestions };
+          return { suggestions: attrSuggestions };
         }
       }
 
@@ -281,22 +303,26 @@ export function createHtmlCompletionProvider() {
           ? item.snippet
           : (item.void ? `<${item.tag} />` : `<${item.tag}>\${0}</${item.tag}>`);
 
-        suggestions.push({
-          label: item.tag,
-          kind: tagKind,
-          insertText: snippetText,
-          insertTextRules: 4,
-          documentation: `${item.doc}${item.void ? ' (пустой самозакрывающийся тег)' : ''}`
-        });
-
-        // Also suggest with leading bracket for typing convenience
-        suggestions.push({
-          label: `<${item.tag}>`,
-          kind: tagKind,
-          insertText: snippetText,
-          insertTextRules: 4,
-          documentation: item.doc
-        });
+        if (hasLeadingLt) {
+          suggestions.push({
+            label: `<${item.tag}>`,
+            filterText: `<${item.tag}`,
+            kind: tagKind,
+            range: tagRange,
+            insertText: snippetText,
+            insertTextRules: 4,
+            documentation: `${item.doc}${item.void ? ' (пустой самозакрывающийся тег)' : ''}`
+          });
+        } else {
+          suggestions.push({
+            label: item.tag,
+            kind: tagKind,
+            range: wordRange,
+            insertText: snippetText,
+            insertTextRules: 4,
+            documentation: `${item.doc}${item.void ? ' (пустой самозакрывающийся тег)' : ''}`
+          });
+        }
       }
 
       return { suggestions };

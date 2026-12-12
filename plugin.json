@@ -1,8 +1,8 @@
 {
   "id": "web-devkit",
   "name": "Web DevKit",
-  "version": "1.5.3",
-  "description": "HTML & PHP Live Preview с рендерингом в реальном времени, симуляцией вкладки Chrome, сервером :8085, словарями HTML5/PHP, автозакрытием тегов, DOM-линтером и библиотекой веб-шаблонов",
+  "version": "1.5.4",
+  "description": "HTML & PHP Live Preview с рендерингом в реальном времени, прокси-сервером :8095, словарями HTML5/PHP, автозакрытием тегов, DOM-линтером и настраиваемой библиотекой шаблонов Blueprints",
   "author": "Config Studio Team",
   "icon": "globe",
   "entry": "main.js",
@@ -28,21 +28,21 @@
   "locales": {
     "ru": {
       "name": "Web DevKit",
-      "description": "Живой предпросмотр HTML/PHP с вкладкой Chrome, рендеринг в реальном времени на каждый ввод, веб-сервер :8085, словари HTML5/PHP, автозакрытие тегов, DOM-линтер и шаблоны Blueprints"
+      "description": "Живой предпросмотр HTML/PHP с вкладкой Chrome, рендеринг в реальном времени на каждый ввод, веб-сервер :8095, словари HTML5/PHP, автозакрытие тегов, DOM-линтер и настраиваемые шаблоны Blueprints"
     },
     "en": {
       "name": "Web DevKit",
-      "description": "HTML & PHP Live Preview with Chrome tab simulation, real-time keystroke rendering, :8085 server, HTML5/PHP dictionaries, tag auto-closing, DOM linter, and Blueprints library"
+      "description": "HTML & PHP Live Preview with Chrome tab simulation, real-time keystroke rendering, :8095 proxied server, HTML5/PHP dictionaries, tag auto-closing, DOM linter, and customizable Blueprints library"
     }
   },
   "actionToolbar": {
     "primaryAction": "preview",
     "targets": [
       { "id": "preview", "label": "Live Preview" },
-      { "id": "server", "label": "Start Server :8085" },
+      { "id": "server", "label": "Start Server :8095" },
       { "id": "browser", "label": "Open in Browser" }
     ],
     "hotkey": "F5"
   },
-  "minAppVersion": "2.3.18"
+  "minAppVersion": "2.3.28"
 }

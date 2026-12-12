@@ -1,7 +1,7 @@
 {
   "name": "config-studio-web-devkit",
-  "version": "1.5.3",
-  "description": "HTML & PHP Live Preview с рендерингом в реальном времени, симуляцией Chrome, сервером :8085, словарями HTML5/PHP, автозакрытием тегов, DOM-линтером и библиотекой веб-шаблонов",
+  "version": "1.5.4",
+  "description": "HTML & PHP Live Preview с рендерингом в реальном времени, прокси-сервером :8095, словарями HTML5/PHP, автозакрытием тегов, DOM-линтером и настраиваемой библиотекой шаблонов Blueprints",
   "main": "main.js",
   "scripts": {
     "build": "node build.js",

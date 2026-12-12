@@ -1,8 +1,9 @@
 /**
- * Web DevKit Plugin for Config Studio v1.5.0
+ * Web DevKit Plugin for Config Studio v1.5.4
  * Provides Live HTML/PHP Preview with Chrome Browser Simulation,
- * Real-Time Keystroke Rendering, HTML5 & PHP Dictionaries,
- * Auto-Closing Tags, Client-side DOM Structure Linter, and Web Blueprints Library.
+ * Proxied Static/PHP Dev Server, Real-Time Keystroke Rendering,
+ * HTML5 & PHP Dictionaries, Auto-Closing Tags, Client-side DOM Structure Linter,
+ * and Customizable Web Blueprints Library.
  */
 
 import { escapeHtml, getCS } from '@config-studio/plugin-sdk';
@@ -11,6 +12,14 @@ import { createPhpCompletionProvider } from './dictionaries/php.js';
 import { registerAutoClosingTags } from './features/autoclose.js';
 import { registerDomLinter } from './features/linter.js';
 import { openBlueprintsModal } from './features/blueprintsModal.js';
+import { buildServerPreviewUrls, normalizeDisplayPath } from './features/previewUrls.js';
+import {
+  DEFAULT_SETTINGS,
+  getSettings,
+  loadSettings,
+  subscribeSettings,
+} from './features/settings.js';
+import { renderWebDevkitSettingsPanel } from './features/settingsPanel.js';
 
 (function() {
   const pluginId = 'web-devkit';
@@ -22,15 +31,41 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
 
   let previewActive = false;
   let serverProcess = null;
-  let serverPort = 8085;
+  let serverPort = DEFAULT_SETTINGS.serverPort;
+  let serverRootId = '';
+  let serverMode = 'php'; // 'php' | 'static'
+  let activePreviewFile = null;
+  let lastWebFile = null;
   let deviceMode = 'responsive'; // 'responsive', 'desktop', 'tablet', 'mobile'
-  let realtimeEnabled = true;
+  let realtimeEnabled = DEFAULT_SETTINGS.realtimeDefault;
+  let realtimeUserOverrode = false;
   let realtimeDebounceTimer = null;
   let activeModelListener = null;
   let activeAutocloseListener = null;
   let activeLinterInstance = null;
   let editorModelChangeBound = false;
   const previewUiControllers = [];
+
+  if (typeof cs.registerPluginSettings === 'function') {
+    cs.registerPluginSettings(pluginId, {
+      render: (container) => renderWebDevkitSettingsPanel(container, cs),
+    });
+  }
+
+  subscribeSettings((next) => {
+    if (!serverProcess) {
+      serverPort = next.serverPort || DEFAULT_SETTINGS.serverPort;
+    }
+    if (!realtimeUserOverrode) {
+      realtimeEnabled = Boolean(next.realtimeDefault);
+    }
+    bindEditorRealtimeListener();
+    if (previewActive) {
+      const container = document.getElementById('web-devkit-preview-panel');
+      if (container) renderPreviewUI(container, cs.getActiveFile?.() || activePreviewFile);
+    }
+  });
+  void loadSettings(cs);
 
   function cleanupPreviewControllers() {
     while (previewUiControllers.length > 0) {
@@ -343,6 +378,8 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
   function togglePreview() {
     previewActive = !previewActive;
     if (previewActive) {
+      activePreviewFile = cs.getActiveFile?.() || activePreviewFile;
+      if (isWebFile(activePreviewFile)) lastWebFile = activePreviewFile;
       bindEditorRealtimeListener();
     }
     window.ConfigStudio.toggleSplitPanel({
@@ -350,7 +387,7 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
       pluginId: pluginId,
       title: 'Web DevKit — Предпросмотр',
       open: previewActive,
-      render: (container) => renderPreviewUI(container)
+      render: (container) => renderPreviewUI(container, activePreviewFile)
     });
     if (previewActive) {
       scheduleRealtimeUpdate();
@@ -369,14 +406,18 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
     return { title, favicon };
   }
 
-  function renderPreviewUI(container) {
+  function renderPreviewUI(container, explicitFile = null) {
     cleanupPreviewControllers();
     container.innerHTML = '';
     const wrapper = document.createElement('div');
     wrapper.className = 'web-devkit-container flex flex-col h-full w-full bg-base-surface text-xs select-none';
 
-    const file = window.ConfigStudio.getActiveFile();
-    const hasWebFile = file && isWebFile(file.path);
+    const file = explicitFile || cs.getActiveFile?.() || activePreviewFile || null;
+    if (file) {
+      activePreviewFile = file;
+      if (isWebFile(file)) lastWebFile = file;
+    }
+    const hasWebFile = Boolean(file && isWebFile(file));
     const meta = extractPageMeta(file ? file.content : '');
 
     // ========================================================================
@@ -410,11 +451,12 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
       : '⚡ Real-Time: OFF';
     realtimeToggleBtn.title = 'Рендеринг в реальном времени при вводе в Monaco Editor (Real-Time Keystroke Rendering)';
     realtimeToggleBtn.onclick = () => {
+      realtimeUserOverrode = true;
       realtimeEnabled = !realtimeEnabled;
       if (realtimeEnabled) {
         scheduleRealtimeUpdate();
       }
-      renderPreviewUI(container);
+      renderPreviewUI(container, file);
     };
     deviceControls.appendChild(realtimeToggleBtn);
 
@@ -427,7 +469,7 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
       btn.onclick = () => {
         deviceMode = mode;
         updateFrameSize();
-        renderPreviewUI(container);
+        renderPreviewUI(container, file);
       };
       return btn;
     };
@@ -454,7 +496,7 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
         title: 'Обновить страницу',
         variant: 'ghost',
         size: 'xs',
-        onClick: () => refreshPreview()
+        onClick: () => refreshPreview(file, { bustCache: true })
       })
     );
 
@@ -462,16 +504,19 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
     const addressBox = document.createElement('div');
     addressBox.className = 'web-devkit-address-box flex-1 flex items-center gap-2 px-2.5 py-1 rounded-lg font-mono text-[11px] truncate shadow-inner';
     const serverActive = Boolean(serverProcess);
-    const hostUrl = serverActive
-      ? `http://${window.location.hostname || 'localhost'}:${serverPort}/${file ? file.name : ''}`
-      : `preview://local/${file ? file.name : 'index.html'}`;
+    const configuredPort = getSettings().serverPort || DEFAULT_SETTINGS.serverPort;
+    const serverUrls = serverActive ? buildServerPreviewUrls(serverProcess, file) : null;
+    const localRelPath = normalizeDisplayPath(file) || 'index.html';
+    const hostUrl = serverActive ? serverUrls.displayUrl : `preview://local/${localRelPath}`;
 
+    const modeBadgeLabel = serverMode === 'static' ? 'Static' : 'PHP';
     const statusBadgeHtml = serverActive
-      ? '<span class="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-semibold font-sans flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> 200 OK (:8085)</span>'
+      ? `<span class="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-semibold font-sans flex items-center gap-1 shrink-0"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> ${modeBadgeLabel} :${serverProcess.port || serverPort}</span>`
       : (realtimeEnabled 
-          ? '<span class="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-semibold font-sans flex items-center gap-1"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> ⚡ Real-Time</span>'
-          : '<span class="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-base-surface text-base-muted font-sans">Static</span>');
+          ? '<span class="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-400 font-semibold font-sans flex items-center gap-1 shrink-0"><span class="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse"></span> ⚡ Real-Time</span>'
+          : '<span class="ml-auto text-[10px] px-1.5 py-0.5 rounded bg-base-surface text-base-muted font-sans shrink-0">Static</span>');
 
+    addressBox.title = serverActive ? serverUrls.externalUrl : hostUrl;
     addressBox.innerHTML = `
       <span class="text-xs text-accent flex items-center">${serverActive ? '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>' : '<svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/></svg>'}</span>
       <span class="truncate">${escapeHtml(hostUrl)}</span>
@@ -499,17 +544,17 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
     previewUiControllers.push(
       cs.ui.renderButton(serverHost, {
         html: serverActive
-          ? '<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block animate-pulse mr-1"></span>:8085'
-          : '▶ Сервер :8085',
+          ? `<span class="w-2 h-2 rounded-full bg-emerald-400 inline-block animate-pulse mr-1"></span>:${serverProcess.port || serverPort}`
+          : `▶ Сервер :${configuredPort}`,
         variant: serverActive ? 'secondary' : 'outline',
         size: 'xs',
         onClick: async () => {
           if (serverActive) {
             await stopServer();
           } else {
-            await startServer();
+            await startServer(file);
           }
-          renderPreviewUI(container);
+          renderPreviewUI(container, file);
         }
       })
     );
@@ -520,11 +565,11 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
       previewUiControllers.push(
         cs.ui.renderButton(openExternalHost, {
           label: '↗',
-          title: 'Открыть в отдельной вкладке браузера',
+          title: 'Открыть в отдельной вкладке браузера (через безопасный прокси)',
           variant: 'ghost',
           size: 'xs',
           onClick: () => {
-            window.open(hostUrl, '_blank');
+            window.open(serverUrls.externalUrl, '_blank', 'noopener,noreferrer');
           }
         })
       );
@@ -575,7 +620,7 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
       else iframe.style.width = '100%';
 
       frameTarget.appendChild(iframe);
-      loadIframeContent(iframe);
+      loadIframeContent(iframe, null, file);
     } else {
       // Launchpad view
       const launchpadHost = document.createElement('div');
@@ -599,7 +644,7 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
               <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20M2 12h20"/></svg>
             </span>
             <div>
-              <h3 class="text-base font-bold text-base-primary">Web DevKit v1.5.3</h3>
+              <h3 class="text-base font-bold text-base-primary">Web DevKit v1.5.4</h3>
               <p class="text-xs text-base-muted">Живой предпросмотр, Chrome-симуляция, DOM-линтер и шаблоны</p>
             </div>
           </div>
@@ -699,6 +744,7 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
       }
     } catch (_) {}
 
+    iframe.removeAttribute('src');
     iframe.srcdoc = htmlContent;
 
     const restoreScroll = () => {
@@ -713,18 +759,79 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
     setTimeout(restoreScroll, 40);
   }
 
-  function loadIframeContent(iframe, overrideContent) {
-    const file = window.ConfigStudio.getActiveFile();
-    if (!file) return;
+  async function verifyServerProcessAlive() {
+    if (!serverProcess || typeof cs.listProcesses !== 'function') return true;
+    try {
+      const procs = await cs.listProcesses();
+      const found = (procs || []).find((p) => p.id === serverProcess?.id && p.status === 'running');
+      if (found) return true;
+
+      const deadId = serverProcess.id;
+      let logs = '';
+      if (typeof cs.getProcessLogs === 'function') {
+        logs = (await cs.getProcessLogs(deadId)) || '';
+      }
+      serverProcess = null;
+      serverMode = 'php';
+      serverRootId = '';
+      const snippet = logs.trim().slice(-240);
+      cs.showNotification?.(
+        `Локальный сервер неожиданно остановился${snippet ? `: ${snippet}` : '.'}`,
+        'error'
+      );
+      if (previewActive) {
+        const container = document.getElementById('web-devkit-preview-panel');
+        if (container) renderPreviewUI(container, activePreviewFile);
+      }
+      return false;
+    } catch (_) {
+      return true;
+    }
+  }
+
+  function loadIframeContent(iframe, overrideContent = null, explicitFile = null, options = {}) {
+    const file = explicitFile || cs.getActiveFile?.() || activePreviewFile;
+    if (!file || !iframe) return;
 
     const lower = (file.path || file.name || '').toLowerCase();
     const isPhp = lower.endsWith('.php') || lower.endsWith('.phtml');
+    const configuredPort = getSettings().serverPort || DEFAULT_SETTINGS.serverPort;
 
     if (serverProcess) {
-      const filename = file.name;
-      iframe.src = 'http://' + (window.location.hostname || 'localhost') + ':' + serverPort + '/' + filename;
+      if (isPhp && serverMode === 'static') {
+        iframe.removeAttribute('src');
+        iframe.srcdoc = `
+          <!DOCTYPE html>
+          <html>
+          <head><meta charset="utf-8"><script src="https://cdn.tailwindcss.com"></script></head>
+          <body class="bg-gray-900 text-white flex flex-col items-center justify-center h-screen p-6 text-center font-sans">
+            <div class="max-w-md p-6 bg-gray-800 rounded-2xl border border-amber-500/40 shadow-xl">
+              <div class="text-4xl mb-3">⚠️</div>
+              <h3 class="text-base font-bold mb-2">Статический сервер (без PHP)</h3>
+              <p class="text-xs text-gray-300 mb-3">Сейчас запущен встроенный статический HTTP-сервер на порту <span class="font-mono text-amber-400">:${serverProcess.port || serverPort}</span>, потому что <span class="font-mono">php</span> не найден в системе.</p>
+              <p class="text-[11px] text-gray-400">Для выполнения <span class="font-mono">.php</span> скриптов установите PHP CLI (<span class="font-mono text-emerald-400">php</span>) на сервере Config Studio и перезапустите сервер превью.</p>
+            </div>
+          </body>
+          </html>
+        `;
+        return;
+      }
+
+      const urls = buildServerPreviewUrls(serverProcess, file, {
+        bustCache: Boolean(options.bustCache),
+      });
+      iframe.onload = null;
+      iframe.onerror = () => {
+        void verifyServerProcessAlive();
+      };
+      iframe.removeAttribute('srcdoc');
+      iframe.src = urls.iframeUrl;
+      if (options.bustCache) {
+        void verifyServerProcessAlive();
+      }
     } else {
       if (isPhp) {
+        iframe.removeAttribute('src');
         iframe.srcdoc = `
           <!DOCTYPE html>
           <html>
@@ -734,7 +841,7 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
               <div class="text-4xl mb-3">🐘</div>
               <h3 class="text-base font-bold mb-2">Требуется запуск сервера</h3>
               <p class="text-xs text-gray-400 mb-4">Для выполнения PHP скриптов запустите веб-сервер кнопкой в панели сверху.</p>
-              <div class="text-[11px] font-mono text-emerald-400 bg-gray-900 p-2 rounded">php -S 127.0.0.1:8085</div>
+              <div class="text-[11px] font-mono text-emerald-400 bg-gray-900 p-2 rounded">php -S 127.0.0.1:${configuredPort}</div>
             </div>
           </body>
           </html>
@@ -748,9 +855,9 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
     }
   }
 
-  function refreshPreview() {
+  function refreshPreview(explicitFile = null, options = {}) {
     const iframe = document.getElementById('web-devkit-frame');
-    if (iframe) loadIframeContent(iframe);
+    if (iframe) loadIframeContent(iframe, null, explicitFile, options);
   }
 
   function scheduleRealtimeUpdate() {
@@ -767,14 +874,13 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
     const iframe = document.getElementById('web-devkit-frame');
     if (!iframe) return;
 
-    const file = window.ConfigStudio.getActiveFile();
+    const file = activePreviewFile || (cs.getActiveFile ? cs.getActiveFile() : null);
     if (!file || !isWebFile(file)) return;
+
+    if (serverProcess) return;
 
     const lower = (file.path || file.name || '').toLowerCase();
     const isPhp = lower.endsWith('.php') || lower.endsWith('.phtml');
-
-    // PHP requires server execution; live keystroke injection is for HTML/SVG/CSS/JS
-    if (serverProcess && isPhp) return;
 
     const content = getCurrentEditorContent();
 
@@ -794,6 +900,8 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
   function bindEditorRealtimeListener() {
     const editor = window.ConfigStudio.getEditor ? window.ConfigStudio.getEditor() : null;
     if (!editor) return false;
+
+    const settings = getSettings();
 
     // 1. Clean up old listeners
     if (activeModelListener && typeof activeModelListener.dispose === 'function') {
@@ -821,9 +929,18 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
       });
     }
 
-    // 3. Bind Auto-Closing Tags and DOM Structure Linter
-    activeAutocloseListener = registerAutoClosingTags(editor);
-    activeLinterInstance = registerDomLinter(editor);
+    // 3. Bind Auto-Closing Tags and DOM Structure Linter per settings
+    if (settings.autocloseTags !== false) {
+      activeAutocloseListener = registerAutoClosingTags(editor);
+    }
+    if (settings.domLinter !== false) {
+      activeLinterInstance = registerDomLinter(editor);
+    } else {
+      const monaco = cs.getMonaco ? cs.getMonaco() : null;
+      if (model && monaco?.editor?.setModelMarkers) {
+        monaco.editor.setModelMarkers(model, 'web-devkit-dom-linter', []);
+      }
+    }
 
     // 4. Bind Model Switching
     if (typeof editor.onDidChangeModel === 'function' && !editorModelChangeBound) {
@@ -832,7 +949,7 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
         bindEditorRealtimeListener();
         if (previewActive) {
           const container = document.getElementById('web-devkit-preview-panel');
-          if (container) renderPreviewUI(container);
+          if (container) renderPreviewUI(container, cs.getActiveFile?.() || activePreviewFile);
         }
       });
     }
@@ -852,58 +969,122 @@ import { openBlueprintsModal } from './features/blueprintsModal.js';
     }
   }
 
-  async function startServer() {
+  async function startServer(explicitFile = null) {
+    const targetFile = explicitFile || activePreviewFile || cs.getActiveFile?.() || lastWebFile;
+    const rootId = targetFile?.root || '';
+    const configuredPort = getSettings().serverPort || DEFAULT_SETTINGS.serverPort;
+
+    if (serverProcess?.id) {
+      try {
+        await cs.stopProcess(serverProcess.id);
+      } catch (_) {}
+      serverProcess = null;
+    }
+
+    const lower = ((targetFile && (targetFile.path || targetFile.name)) || '').toLowerCase();
+    const isPhpFile = lower.endsWith('.php') || lower.endsWith('.phtml');
+
+    cs.showNotification(`Запуск веб-сервера (целевой порт ${configuredPort})...`, 'info');
+
     try {
-      window.ConfigStudio.showNotification('Запуск PHP/Web сервера на порту 8085...', 'info');
-      const proc = await window.ConfigStudio.startProcess({
-        pluginId: pluginId,
+      const proc = await cs.startProcess({
+        pluginId,
+        mode: 'process',
         command: 'php',
-        args: ['-S', '127.0.0.1:' + serverPort],
-        port: serverPort
+        args: ['-S', '127.0.0.1:{port}'],
+        port: configuredPort,
+        autoPort: true,
+        waitReady: true,
+        rootId,
       });
       serverProcess = proc;
-      window.ConfigStudio.showNotification('Сервер PHP успешно запущен на порту ' + serverPort, 'success');
-      refreshPreview();
-    } catch (err) {
+      serverPort = proc.port || configuredPort;
+      serverRootId = rootId;
+      serverMode = proc.mode === 'static' ? 'static' : 'php';
+      const portNote = serverPort !== configuredPort ? ` (порт ${configuredPort} был занят)` : '';
+      cs.showNotification(`PHP-сервер запущен на порту ${serverPort}${portNote}`, 'success');
+      refreshPreview(targetFile, { bustCache: true });
+      return;
+    } catch (_phpErr) {
       try {
-        const proc = await window.ConfigStudio.startProcess({
-          pluginId: pluginId,
-          command: 'python',
-          args: ['-m', 'http.server', String(serverPort), '--bind', '127.0.0.1'],
-          port: serverPort
+        const proc = await cs.startProcess({
+          pluginId,
+          mode: 'static',
+          port: configuredPort,
+          autoPort: true,
+          rootId,
         });
         serverProcess = proc;
-        window.ConfigStudio.showNotification('Сервер Python запущен на порту ' + serverPort, 'success');
-        refreshPreview();
-      } catch (err2) {
-        window.ConfigStudio.showNotification('Не удалось запустить сервер: ' + (err.message || err), 'error');
+        serverPort = proc.port || configuredPort;
+        serverRootId = rootId;
+        serverMode = 'static';
+        const portNote = serverPort !== configuredPort ? ` (порт ${configuredPort} был занят)` : '';
+        if (isPhpFile) {
+          cs.showNotification(
+            `PHP не найден в системе — запущен встроенный статический сервер (:${serverPort})${portNote}. PHP-скрипты выполняться не будут.`,
+            'warning'
+          );
+        } else {
+          cs.showNotification(
+            `Встроенный статический сервер запущен на порту ${serverPort}${portNote}`,
+            'success'
+          );
+        }
+        refreshPreview(targetFile, { bustCache: true });
+      } catch (staticErr) {
+        cs.showNotification(`Не удалось запустить сервер: ${staticErr?.message || staticErr}`, 'error');
       }
     }
   }
 
   async function stopServer() {
     if (serverProcess && serverProcess.id) {
-      await window.ConfigStudio.stopProcess(serverProcess.id);
+      await cs.stopProcess(serverProcess.id);
       serverProcess = null;
-      window.ConfigStudio.showNotification('Сервер остановлен', 'info');
-      refreshPreview();
+      serverMode = 'php';
+      serverRootId = '';
+      cs.showNotification('Сервер остановлен', 'info');
+      refreshPreview(activePreviewFile);
     }
   }
 
   window.ConfigStudio.onFileSave((file) => {
-    if (previewActive) refreshPreview();
+    if (file) {
+      activePreviewFile = file;
+      if (isWebFile(file)) lastWebFile = file;
+    }
+    if (previewActive) {
+      refreshPreview(file || activePreviewFile, { bustCache: Boolean(serverProcess) });
+    }
   });
 
   window.ConfigStudio.onFileOpen((file) => {
+    if (file) {
+      activePreviewFile = file;
+      if (isWebFile(file)) lastWebFile = file;
+    }
     bindEditorRealtimeListener();
+
+    const fileRoot = file?.root || '';
+    if (serverProcess && fileRoot && serverRootId !== fileRoot) {
+      void (async () => {
+        await startServer(file);
+        if (previewActive) {
+          const container = document.getElementById('web-devkit-preview-panel');
+          if (container) renderPreviewUI(container, file);
+        }
+      })();
+      return;
+    }
+
     if (previewActive) {
       const container = document.getElementById('web-devkit-preview-panel');
-      if (container) renderPreviewUI(container);
+      if (container) renderPreviewUI(container, file);
     }
   });
 
   // Initialize real-time listeners for Monaco Editor
   initEditorRealtime();
 
-  console.log('[WebDevKit v1.5.0] Plugin loaded with Real-Time Keystroke Rendering, Chrome Browser Preview, HTML5/PHP Dictionaries, Auto-Closing Tags, DOM Linter, and Blueprints.');
+  console.log('[WebDevKit v1.5.4] Plugin loaded with Proxied Dev/Static Server, Real-Time Preview, HTML5/PHP Dictionaries, Auto-Closing Tags, DOM Linter, and Configurable Blueprints.');
 })();
